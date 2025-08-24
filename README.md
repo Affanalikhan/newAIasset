@@ -2,8 +2,7 @@
 
 ## Project info
 
-**URL**: https://lovable.dev/projects/6dbb5bcc-4181-466a-b2b3-e156534596bb
-
+**URL**: https://genart-palette-play.lovable.app/
 ## How can I edit this code?
 
 There are several ways of editing your application.
