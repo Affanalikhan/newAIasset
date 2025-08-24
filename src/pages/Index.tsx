@@ -2,8 +2,10 @@ import { useState, useCallback } from "react";
 import Header from "@/components/Header";
 import AssetCategories from "@/components/AssetCategories";
 import AssetGenerator from "@/components/AssetGenerator";
+import RealTimeGenerator from "@/components/RealTimeGenerator";
 import GeneratedAssets from "@/components/GeneratedAssets";
 import EngineCompatibility from "@/components/EngineCompatibility";
+import AIFeaturesShowcase from "@/components/AIFeaturesShowcase";
 import DemoAssets from "@/components/DemoAssets";
 import type { GeneratedAsset } from "@/components/AssetGenerator";
 
@@ -37,6 +39,9 @@ const Index = () => {
           <EngineCompatibility />
         </div>
 
+        {/* AI Features Showcase */}
+        <AIFeaturesShowcase />
+
         {/* Main Content */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           {/* Left Sidebar - Categories */}
@@ -49,8 +54,14 @@ const Index = () => {
 
           {/* Main Content Area */}
           <div className="lg:col-span-2 space-y-8">
+            {/* Real-Time AI Generator */}
+            <RealTimeGenerator 
+              selectedCategory={selectedCategory}
+              onAssetGenerated={handleAssetGenerated}
+            />
+
             {/* Asset Generator */}
-            <AssetGenerator 
+            <AssetGenerator
               selectedCategory={selectedCategory}
               onAssetGenerated={handleAssetGenerated}
             />
