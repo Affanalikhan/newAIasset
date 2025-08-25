@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Download, Github, Sparkles } from "lucide-react";
+import { API_BASE } from "@/lib/utils";
 
 const Header = () => {
   return (
@@ -15,13 +16,17 @@ const Header = () => {
       </div>
       
       <div className="flex items-center gap-3">
-        <Button variant="ghost" size="sm">
-          <Download className="w-4 h-4" />
-          Export All Assets
+        <Button asChild variant="ghost" size="sm">
+          <a href={`${API_BASE}/datasets`} target="_blank" rel="noreferrer">
+            <Download className="w-4 h-4" />
+            Export All Assets
+          </a>
         </Button>
-        <Button variant="ghost" size="sm">
-          <Github className="w-4 h-4" />
-          GitHub
+        <Button asChild variant="ghost" size="sm">
+          <a href="https://github.com/Affanalikhan/genart-palette-play" target="_blank" rel="noreferrer">
+            <Github className="w-4 h-4" />
+            GitHub
+          </a>
         </Button>
       </div>
     </header>

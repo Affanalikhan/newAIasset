@@ -5,6 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Wand2, Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import type { GeneratedAsset } from "./AssetGenerator";
+import { API_BASE } from "@/lib/utils";
 
 interface RealTimeGeneratorProps {
   selectedCategory: string;
@@ -38,7 +39,7 @@ const RealTimeGenerator = ({ selectedCategory, onAssetGenerated }: RealTimeGener
       const targetPath = `src/assets/generated/${filename}`;
 
       // Call the actual imagegen tool
-      const response = await fetch('/api/imagegen', {
+      const response = await fetch(`${API_BASE}/imagegen`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

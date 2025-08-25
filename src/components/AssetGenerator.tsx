@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Wand2, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { ImageGenerator } from "@/lib/imageGenerator";
+import { API_BASE } from "@/lib/utils";
 import sampleKnight from "@/assets/sample-knight.png";
 import sampleForest from "@/assets/sample-forest.png";
 import sampleWeapon from "@/assets/sample-weapon.png";
@@ -71,7 +72,7 @@ const AssetGenerator = ({ selectedCategory, onAssetGenerated }: AssetGeneratorPr
       toast.info("AI is generating your asset...");
       
       // Use the actual imagegen tool to generate a unique image
-      const imageResponse = await fetch('/api/generate-asset', {
+      const imageResponse = await fetch(`${API_BASE}/generate-asset`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

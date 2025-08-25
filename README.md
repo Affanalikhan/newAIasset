@@ -35,6 +35,49 @@ npm i
 npm run dev
 ```
 
+## Backend (FastAPI)
+
+This project includes a Python backend to power AI asset generation and asset datasets.
+
+### Setup
+- Requires Python 3.10+
+
+```bash
+cd backend
+python -m venv .venv
+# Windows PowerShell
+. .venv/Scripts/Activate.ps1
+pip install -r requirements.txt
+uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+### Endpoints
+- POST `/api/imagegen` and `/api/generate-asset`: returns `{ imageUrl }` of a generated PNG
+- GET `/api/datasets`: lists available dataset categories and files
+- GET `/api/datasets/{name}/download`: downloads a zip of a dataset
+- GET `/static/*`: serves generated assets and dataset files
+- GET `/api/engines`: engine compatibility info
+- GET `/api/github-url`: returns the GitHub repo URL
+
+During development, the Vite dev server proxies `/api` and `/static` to `http://localhost:8000`.
+
+## Deploy backend to Render
+
+We include a Render Blueprint (`render.yaml`) to deploy the Python backend.
+
+Steps:
+1) Push this repo to GitHub (you already have).
+2) In Render, click New -> Blueprint, point to your repo.
+3) Confirm the service named `genart-backend`.
+4) Deploy. Render will run:
+   - build: `pip install -r backend/requirements.txt`
+   - start: `uvicorn backend.main:app --host 0.0.0.0 --port $PORT`
+5) After it’s live, note the Render URL, e.g. `https://genart-backend.onrender.com`.
+6) Set frontend env vars in Vite (for production build):
+   - `VITE_API_BASE=https://genart-backend.onrender.com/api`
+   - `VITE_STATIC_BASE=https://genart-backend.onrender.com/static`
+7) Rebuild/redeploy the frontend so it calls the hosted backend.
+
 **Edit a file directly in GitHub**
 
 - Navigate to the desired file(s).

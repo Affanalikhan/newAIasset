@@ -7,13 +7,15 @@ interface GenerateImageParams {
   model?: 'flux.schnell' | 'flux.dev';
 }
 
+import { API_BASE } from "@/lib/utils";
+
 export class ImageGenerator {
   static async generateImage(params: GenerateImageParams): Promise<string> {
     try {
       // For demo purposes, we'll use the imagegen tool through a simulated API call
       // In a real implementation, this would be connected to your actual image generation service
       
-      const response = await fetch('/api/imagegen', {
+      const response = await fetch(`${API_BASE}/imagegen`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
