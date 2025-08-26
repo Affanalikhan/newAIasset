@@ -33,12 +33,7 @@ const RealTimeGenerator = ({ selectedCategory, onAssetGenerated }: RealTimeGener
         duration: 3000,
       });
 
-      // Generate actual unique asset using imagegen
-      const uniqueId = Date.now();
-      const filename = `asset_${selectedCategory}_${uniqueId}.png`;
-      const targetPath = `src/assets/generated/${filename}`;
-
-      // Call the actual imagegen tool
+      // Call the backend images API directly (authoritative generation)
       const response = await fetch(`${API_BASE}/imagegen`, {
         method: 'POST',
         headers: {
@@ -46,21 +41,18 @@ const RealTimeGenerator = ({ selectedCategory, onAssetGenerated }: RealTimeGener
         },
         body: JSON.stringify({
           prompt: fullPrompt,
-          target_path: targetPath,
           width: 512,
           height: 512,
-          model: 'flux.schnell'
+          model: 'auto'
         }),
       });
 
-      let imageUrl = targetPath;
-      
       if (!response.ok) {
-        console.log("API call failed, generating with imagegen tool directly");
-        // Since we can't access the imagegen tool directly from the frontend,
-        // we'll simulate it and generate a real image
-        imageUrl = await generateDirectImage(fullPrompt, targetPath);
+        const text = await response.text();
+        throw new Error(`Generation failed (${response.status}): ${text}`);
       }
+
+      const { imageUrl } = await response.json();
       
       const asset: GeneratedAsset = {
         id: crypto.randomUUID(),
@@ -78,17 +70,11 @@ const RealTimeGenerator = ({ selectedCategory, onAssetGenerated }: RealTimeGener
       
     } catch (error) {
       console.error('Generation error:', error);
-      toast.error("Failed to generate asset. Please try again.");
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      toast.error(`Failed to generate asset: ${message}`);
     } finally {
       setIsGenerating(false);
     }
-  };
-
-  const generateDirectImage = async (prompt: string, targetPath: string): Promise<string> => {
-    // This simulates calling the imagegen tool
-    // In a real implementation, this would be handled server-side
-    await new Promise(resolve => setTimeout(resolve, 3000));
-    return targetPath;
   };
 
   const getCategoryContext = (category: string): string => {

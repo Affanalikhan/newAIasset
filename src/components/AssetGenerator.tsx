@@ -62,6 +62,24 @@ const AssetGenerator = ({ selectedCategory, onAssetGenerated }: AssetGeneratorPr
     setIsGenerating(true);
     
     try {
+      // 1) Try to resolve prompt to an existing dataset image by filename keywords
+      const matchUrl = await findImageFromDatasets(prompt);
+      if (matchUrl) {
+        const matched: GeneratedAsset = {
+          id: crypto.randomUUID(),
+          prompt,
+          category: selectedCategory,
+          style,
+          dimensions: dimension,
+          imageUrl: matchUrl,
+          createdAt: new Date()
+        };
+        onAssetGenerated(matched);
+        setPrompt("");
+        toast.success("Found a matching asset from datasets");
+        return;
+      }
+
       const [width, height] = dimension.split('x').map(Number);
       const stylePrefix = getStylePrefix(style);
       const categoryContext = getCategoryContext(selectedCategory);
@@ -80,7 +98,9 @@ const AssetGenerator = ({ selectedCategory, onAssetGenerated }: AssetGeneratorPr
           width,
           height,
           model: width >= 1024 || height >= 1024 ? 'flux.dev' : 'flux.schnell'
-        })
+        }),
+        // Increase timeout to 5 minutes for AI generation
+        signal: AbortSignal.timeout(300000)
       });
 
       let imageUrl;
@@ -88,7 +108,9 @@ const AssetGenerator = ({ selectedCategory, onAssetGenerated }: AssetGeneratorPr
       if (imageResponse.ok) {
         const data = await imageResponse.json();
         imageUrl = data.imageUrl;
+        console.log("Successfully generated asset:", imageUrl);
       } else {
+        console.error("API response not ok:", imageResponse.status, imageResponse.statusText);
         // Fallback to generating with imagegen tool directly
         // For now, we'll create a unique filename and generate the asset
         const filename = `generated_${selectedCategory}_${Date.now()}.png`;
@@ -124,7 +146,17 @@ const AssetGenerator = ({ selectedCategory, onAssetGenerated }: AssetGeneratorPr
       
     } catch (error) {
       console.error('Generation error:', error);
-      toast.error("Failed to generate asset. Please try again.");
+      if (error instanceof Error) {
+        if (error.name === 'TimeoutError') {
+          toast.error("Generation timed out. Please try again with a simpler prompt.");
+        } else if (error.name === 'AbortError') {
+          toast.error("Generation was cancelled. Please try again.");
+        } else {
+          toast.error(`Failed to generate asset: ${error.message}`);
+        }
+      } else {
+        toast.error("Failed to generate asset. Please try again.");
+      }
     } finally {
       setIsGenerating(false);
     }
@@ -154,6 +186,34 @@ const AssetGenerator = ({ selectedCategory, onAssetGenerated }: AssetGeneratorPr
       vfx: "visual effect element,"
     };
     return contexts[category as keyof typeof contexts] || "";
+  };
+
+  const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9_\-\.]+/g, " ").trim();
+
+  const findImageFromDatasets = async (text: string): Promise<string | null> => {
+    try {
+      const words = normalize(text).split(/\s+/).filter(w => w.length >= 3);
+      if (words.length === 0) return null;
+      // Pull limited pages until we either finish or find a match
+      let offset = 0;
+      const pageSize = 500;
+      for (let i = 0; i < 200; i++) { // safeguard max 100k
+        const res = await fetch(`${API_BASE}/datasets/all-files?offset=${offset}&limit=${pageSize}`);
+        if (!res.ok) break;
+        const data = await res.json();
+        const items: string[] = data.items || [];
+        const found = items.find((url) => {
+          const name = normalize(url.split('/').pop() || url);
+          return words.some(w => name.includes(w));
+        });
+        if (found) return found;
+        offset += items.length;
+        if (offset >= (data.total || 0) || items.length === 0) break;
+      }
+      return null;
+    } catch {
+      return null;
+    }
   };
 
   return (
