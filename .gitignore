@@ -1,3 +1,29 @@
+# Node
+node_modules/
+dist/
+build/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Editor/OS
+.vscode/
+.DS_Store
+
+# App runtime/storage
+backend/genart_assets.db
+backend/static/generated/
+storage/
+
+# Large sample datasets (keep structure, ignore contents)
+backend/static/datasets/**
+!backend/static/datasets/
+!backend/static/datasets/.gitkeep
+
+# Logs
+*.log
 # Logs
 logs
 *.log

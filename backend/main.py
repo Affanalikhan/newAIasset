@@ -498,7 +498,9 @@ def engines() -> Dict[str, Any]:
 
 @app.get("/api/github-url")
 def github_url() -> Dict[str, str]:
-    return {"url": "https://github.com/Affanalikhan/genart-palette-play"}
+    # Resolve preferred GitHub repository URL from environment, fallback to original repo
+    url = os.environ.get("GITHUB_REPO_URL", "https://github.com/Affanalikhan/genart-palette-play")
+    return {"url": url}
 
 
 @app.get("/api/health")
