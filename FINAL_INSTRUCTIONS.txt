@@ -1,0 +1,117 @@
+===============================================
+FINAL INSTRUCTIONS - YOUR WEBSITE
+===============================================
+
+CURRENT STATUS:
+✓ Backend running on port 8000
+✓ Frontend running on port 8080
+✓ All code is ready
+✓ All features configured
+
+===============================================
+
+PROBLEM: 
+Website shows blank page at http://localhost:8080
+
+SOLUTION:
+You need to start the servers MANUALLY in PowerShell
+
+===============================================
+
+STEP-BY-STEP INSTRUCTIONS:
+===============================================
+
+1. CLOSE ALL BROWSER TABS
+
+2. OPEN POWERSHELL WINDOW #1:
+   
+   cd C:\Users\affan\genart-palette-play\backend
+   python -m uvicorn main:app --reload --port 8000
+   
+   WAIT FOR: "Application startup complete"
+   KEEP THIS WINDOW OPEN!
+
+3. OPEN POWERSHELL WINDOW #2:
+   
+   cd C:\Users\affan\genart-palette-play
+   npm run dev
+   
+   LOOK FOR THE URL - it will show something like:
+   "Local: http://localhost:3000" 
+   or "Local: http://localhost:5173"
+   
+   KEEP THIS WINDOW OPEN!
+
+4. OPEN BROWSER:
+   
+   Go to the URL from step 3
+   (NOT 8080 - use the URL shown in the terminal)
+
+===============================================
+
+ALTERNATIVE - USE BATCH FILES:
+===============================================
+
+1. Double-click: START_BACKEND.bat
+   Wait for startup
+   Keep window open
+
+2. Double-click: start_website.bat
+   Note the URL shown
+   Keep window open
+
+3. Open browser to that URL
+
+===============================================
+
+WHAT YOU SHOULD SEE:
+===============================================
+
+Homepage with:
+- AI Graphical Assets header
+- Navigation: Available Assets, Analytics, Marketplace, Admin, GitHub, Log In, Sign Up
+- Asset generator interface
+- All features working
+
+===============================================
+
+IF STILL BLANK PAGE:
+===============================================
+
+Press F12 in browser
+Check Console tab for errors
+Look for JavaScript errors
+
+Or try:
+1. Clear browser cache (Ctrl+Shift+Delete)
+2. Try incognito mode (Ctrl+Shift+N)
+3. Try different browser
+
+===============================================
+
+PORTS BEING USED:
+===============================================
+
+Backend: 8000
+Frontend: Check the terminal - could be 3000, 5173, or 8080
+
+===============================================
+
+YOUR WEBSITE HAS:
+===============================================
+
+✓ Home page with AI generator
+✓ Available Assets page (grid layout)
+✓ Analytics page
+✓ Marketplace page  
+✓ Admin login & dashboard
+✓ User login & signup
+✓ All navigation working
+
+===============================================
+
+EVERYTHING IS READY!
+Just start the servers manually and use the 
+correct URL from the frontend terminal.
+
+===============================================

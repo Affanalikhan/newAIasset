@@ -1,0 +1,24 @@
+===========================================
+HOW TO RUN YOUR WEBSITE
+===========================================
+
+STEP 1: Double-click START_BACKEND.bat
+        Wait for "Application startup complete"
+        Keep window open!
+
+STEP 2: Double-click start_website.bat  
+        Wait for "Local: http://localhost:XXXX"
+        Note the URL shown
+        Keep window open!
+
+STEP 3: Open browser to the URL from Step 2
+        Usually: http://localhost:3000
+        Or: http://localhost:5173
+
+===========================================
+
+BOTH WINDOWS MUST STAY OPEN!
+
+Press Ctrl+C in each window to stop.
+
+===========================================

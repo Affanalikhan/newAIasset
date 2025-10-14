@@ -1,3 +1,12 @@
+# -*- coding: utf-8 -*-
+import sys
+import io
+
+# Fix Windows console encoding for emoji support
+if sys.platform == 'win32':
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
+    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', errors='replace')
+
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -6,7 +15,6 @@ from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any
 from pathlib import Path
 from datetime import datetime
-import io
 import zipfile
 import random
 import string
@@ -19,23 +27,37 @@ import shutil
 import csv
 import mimetypes
 
-# Try to import Stable Diffusion
-try:
-    from diffusers import StableDiffusionPipeline
-    from diffusers import DPMSolverMultistepScheduler
-    import torch
-    STABLE_DIFFUSION_AVAILABLE = True
-    print("✅ Stable Diffusion loaded successfully")
-except ImportError as e:
-    STABLE_DIFFUSION_AVAILABLE = False
-    print(f"❌ Stable Diffusion not available: {e}")
+# Load environment variables from .env file
+from dotenv import load_dotenv
+load_dotenv()
 
-# Try to import Google AI SDK as fallback
+# No cloud storage imports - using local file serving only
+
+# Lazy import for Stable Diffusion - only load when needed
+STABLE_DIFFUSION_AVAILABLE = False
+try:
+    import importlib.util
+    # Check if packages are available without importing them
+    if (importlib.util.find_spec("torch") is not None and 
+        importlib.util.find_spec("diffusers") is not None):
+        STABLE_DIFFUSION_AVAILABLE = True
+        print("✅ Stable Diffusion dependencies available (will load on first use)")
+    else:
+        print("❌ Stable Diffusion dependencies not installed")
+except Exception as e:
+    print(f"❌ Error checking Stable Diffusion availability: {e}")
+
+# Try to import Google AI SDK for Imagen
 try:
     import google.generativeai as genai
-    GOOGLE_AI_AVAILABLE = True
-    genai.configure(api_key=os.environ.get("GOOGLE_API_KEY", ""))
-    print("✅ Google AI SDK loaded successfully")
+    GOOGLE_API_KEY = os.environ.get("GOOGLE_API_KEY")
+    if GOOGLE_API_KEY:
+        genai.configure(api_key=GOOGLE_API_KEY)
+        GOOGLE_AI_AVAILABLE = True
+        print("✅ Google Gemini 2.5 Flash Image loaded successfully")
+    else:
+        GOOGLE_AI_AVAILABLE = False
+        print("⚠️  Google AI SDK available but API key not set")
 except ImportError as e:
     GOOGLE_AI_AVAILABLE = False
     print(f"❌ Google AI SDK not available: {e}")
@@ -53,33 +75,64 @@ AIML_API_BASE = os.environ.get("AIML_API_BASE", "https://api.aimlapi.com")
 AIML_IMAGES_ENDPOINT = f"{AIML_API_BASE}/v1/images/generations"
 AIML_DEFAULT_MODEL = os.environ.get("AIML_MODEL", "sdxl")
 
+# OpenRouter (Unified API for multiple models including Gemini)
+OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY")
+OPENROUTER_API_BASE = "https://openrouter.ai/api/v1"
+OPENROUTER_GEMINI_MODEL = "google/gemini-2.5-flash-image-preview"
+
 # Stability AI
 STABILITY_API_KEY = os.environ.get("STABILITY_API_KEY")
-STABILITY_ENGINE = os.environ.get("STABILITY_ENGINE", "stable-diffusion-v1-5")
-STABILITY_API_URL = f"https://api.stability.ai/v1/generation/{STABILITY_ENGINE}/text-to-image"
+STABILITY_ENGINE = os.environ.get("STABILITY_ENGINE", "sd3")
+# Use SD3 endpoint for Stable Diffusion 3
+if STABILITY_ENGINE == "sd3":
+    STABILITY_API_URL = "https://api.stability.ai/v2beta/stable-image/generate/sd3"
+else:
+    STABILITY_API_URL = f"https://api.stability.ai/v1/generation/{STABILITY_ENGINE}/text-to-image"
+
+# OpenAI (DALL-E 3)
+OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY")
+OPENAI_API_URL = "https://api.openai.com/v1/images/generations"
 
 # Global Stable Diffusion pipeline
 sd_pipeline = None
+
+# Local storage only - no cloud storage
+USE_CLOUD_STORAGE = False
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 BACKEND_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BACKEND_DIR / "static"
 GENERATED_DIR = STATIC_DIR / "generated"
 DATASETS_DIR = STATIC_DIR / "datasets"
+# Data folder for 2000 assets
+DATA_DIR = ROOT_DIR / "data"
 
 GENERATED_DIR.mkdir(parents=True, exist_ok=True)
 DATASETS_DIR.mkdir(parents=True, exist_ok=True)
 
+print(f"💾 Storage mode: LOCAL FILE SERVING")
+print(f"🔑 API Keys Status:")
+print(f"  - Stability AI (SD3): {'✅ Configured' if STABILITY_API_KEY else '❌ Not set'}")
+print(f"  - OpenAI (DALL-E 3): {'✅ Configured' if OPENAI_API_KEY else '❌ Not set'}")
+print(f"  - OpenRouter (Gemini): {'✅ Configured' if OPENROUTER_API_KEY else '❌ Not set'}")
+print(f"  - AIMLAPI: {'✅ Configured' if AIML_API_KEY else '❌ Not set'}")
+print(f"  - Google Gemini Direct: {'✅ Configured' if GOOGLE_AI_AVAILABLE else '❌ Not set'}")
+print(f"  - Local SD: {'✅ Available' if STABLE_DIFFUSION_AVAILABLE else '❌ Not available'}\n")
+
 
 def _initialize_stable_diffusion():
-    """Initialize Stable Diffusion pipeline"""
+    """Initialize Stable Diffusion pipeline (lazy loading)"""
     global sd_pipeline
     
     if not STABLE_DIFFUSION_AVAILABLE:
         return False
     
     try:
-        print("🚀 Initializing Stable Diffusion...")
+        print("🚀 Initializing Stable Diffusion (first-time load, may take a moment)...")
+        # Import heavy dependencies only when needed
+        from diffusers import StableDiffusionPipeline, DPMSolverMultistepScheduler
+        import torch
+        
         model_id = "runwayml/stable-diffusion-v1-5"
         sd_pipeline = StableDiffusionPipeline.from_pretrained(
             model_id,
@@ -111,35 +164,73 @@ def _safe_filename(prefix: str = "asset", ext: str = ".png") -> str:
 
 
 def _generate_with_stability(prompt: str, width: int, height: int) -> bytes:
-    """Generate image using Stability AI REST API (text-to-image)."""
+    """Generate image using Stability AI REST API (SD3 or legacy)."""
     if not STABILITY_API_KEY:
         raise Exception("STABILITY_API_KEY not set")
     try:
-        headers = {
-            "Authorization": f"Bearer {STABILITY_API_KEY}",
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-        }
-        payload = {
-            "text_prompts": [{"text": prompt}],
-            "cfg_scale": 7,
-            "height": int(height),
-            "width": int(width),
-            "samples": 1,
-            "steps": 30,
-        }
-        print(f"🌐 Calling Stability AI: engine={STABILITY_ENGINE} size={width}x{height}")
-        r = requests.post(STABILITY_API_URL, headers=headers, json=payload, timeout=180)
-        if r.status_code != 200:
-            raise Exception(f"HTTP {r.status_code}: {r.text[:200]}")
-        resp = r.json()
-        artifacts = resp.get("artifacts") or []
-        if not artifacts:
-            raise Exception("No artifacts in response")
-        b64 = artifacts[0].get("base64") or artifacts[0].get("b64")
-        if not b64:
-            raise Exception("Missing base64 field in artifact")
-        return base64.b64decode(b64)
+        if STABILITY_ENGINE == "sd3":
+            # Use SD3 API (multipart/form-data)
+            print(f"🌐 Calling Stability AI SD3: size={width}x{height}")
+            headers = {
+                "Authorization": f"Bearer {STABILITY_API_KEY}",
+                "Accept": "image/*"
+            }
+            
+            # SD3 uses form data
+            data = {
+                "prompt": prompt,
+                "output_format": "png",
+                "mode": "text-to-image"
+            }
+            
+            # Add aspect ratio or dimensions
+            # SD3 supports specific aspect ratios
+            aspect_ratio = f"{width}:{height}"
+            if aspect_ratio in ["1:1", "16:9", "21:9", "2:3", "3:2", "4:5", "5:4", "9:16", "9:21"]:
+                data["aspect_ratio"] = aspect_ratio
+            else:
+                # Use closest standard ratio
+                if width == height:
+                    data["aspect_ratio"] = "1:1"
+                elif width > height:
+                    data["aspect_ratio"] = "16:9"
+                else:
+                    data["aspect_ratio"] = "9:16"
+            
+            r = requests.post(STABILITY_API_URL, headers=headers, files={"none": ''}, data=data, timeout=180)
+            
+            if r.status_code != 200:
+                raise Exception(f"HTTP {r.status_code}: {r.text[:500]}")
+            
+            # SD3 returns image directly
+            return r.content
+        else:
+            # Legacy API (v1)
+            headers = {
+                "Authorization": f"Bearer {STABILITY_API_KEY}",
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            }
+            payload = {
+                "text_prompts": [{"text": prompt}],
+                "cfg_scale": 7,
+                "height": int(height),
+                "width": int(width),
+                "samples": 1,
+                "steps": 30,
+            }
+            print(f"🌐 Calling Stability AI: engine={STABILITY_ENGINE} size={width}x{height}")
+            r = requests.post(STABILITY_API_URL, headers=headers, json=payload, timeout=180)
+            if r.status_code != 200:
+                raise Exception(f"HTTP {r.status_code}: {r.text[:200]}")
+            resp = r.json()
+            artifacts = resp.get("artifacts") or []
+            if not artifacts:
+                raise Exception("No artifacts in response")
+            b64 = artifacts[0].get("base64") or artifacts[0].get("b64")
+            if not b64:
+                raise Exception("Missing base64 field in artifact")
+            return base64.b64decode(b64)
     except Exception as e:
         print(f"❌ Stability AI failed: {e}")
         raise
@@ -182,6 +273,9 @@ def _generate_with_stable_diffusion(prompt: str, width: int, height: int) -> byt
     """Generate image using local Stable Diffusion (diffusers)."""
     global sd_pipeline
     try:
+        # Lazy load torch only when needed
+        import torch
+        
         if sd_pipeline is None:
             if not _initialize_stable_diffusion():
                 raise Exception("Stable Diffusion not available")
@@ -206,20 +300,183 @@ def _generate_with_stable_diffusion(prompt: str, width: int, height: int) -> byt
         raise
 
 
-def _generate_with_google_ai_sdk(prompt: str, width: int, height: int) -> bytes:
+def _generate_with_openrouter(prompt: str, width: int, height: int) -> bytes:
+    """Generate image using OpenRouter API with Gemini 2.5 Flash Image model."""
+    if not OPENROUTER_API_KEY:
+        raise Exception("OPENROUTER_API_KEY not set")
+    
     try:
-        if not GOOGLE_AI_AVAILABLE:
-            raise Exception("Google AI SDK not available")
-        model = genai.GenerativeModel('gemini-1.5-pro')
-        enhanced_prompt = f"Create a detailed, high-quality image of: {prompt}"
-        response = model.generate_content(enhanced_prompt)
-        if hasattr(response, 'parts'):
-            for part in response.parts:
-                if hasattr(part, 'inline_data') and part.inline_data.mime_type == 'image/png':
-                    return part.inline_data.data
-        raise Exception("No image data in response")
+        url = f"{OPENROUTER_API_BASE}/chat/completions"
+        
+        headers = {
+            "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://genart-palette-play.lovable.app",
+            "X-Title": "GenArt Palette Play"
+        }
+        
+        # OpenRouter uses OpenAI-compatible format
+        payload = {
+            "model": OPENROUTER_GEMINI_MODEL,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": prompt
+                }
+            ]
+        }
+        
+        print(f"🌐 Calling OpenRouter with Gemini 2.5 Flash Image...")
+        response = requests.post(url, headers=headers, json=payload, timeout=180)
+        
+        if response.status_code != 200:
+            raise Exception(f"HTTP {response.status_code}: {response.text[:500]}")
+        
+        data = response.json()
+        
+        # Extract image from response
+        # OpenRouter returns images in the message content
+        if "choices" in data and len(data["choices"]) > 0:
+            choice = data["choices"][0]
+            if "message" in choice and "content" in choice["message"]:
+                content = choice["message"]["content"]
+                
+                # Check if content contains base64 image data
+                # Format might be: data:image/png;base64,<data> or just base64 string
+                if isinstance(content, str):
+                    if "data:image" in content:
+                        # Extract base64 from data URL
+                        base64_data = content.split("base64,")[1] if "base64," in content else content
+                        return base64.b64decode(base64_data)
+                    else:
+                        # Try direct base64 decode
+                        return base64.b64decode(content)
+        
+        raise Exception(f"No image data in response. Response: {str(data)[:200]}")
+        
     except Exception as e:
-        print(f"❌ Google AI SDK failed: {e}")
+        print(f"❌ OpenRouter failed: {e}")
+        raise
+
+
+def _generate_with_google_ai_sdk(prompt: str, width: int, height: int) -> bytes:
+    """Generate image using Google's Gemini 2.5 Flash Image model via REST API."""
+    if not GOOGLE_API_KEY:
+        raise Exception("GOOGLE_API_KEY not set")
+    
+    try:
+        # Use Gemini 2.5 Flash Image model
+        url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent"
+        
+        headers = {
+            "x-goog-api-key": GOOGLE_API_KEY,
+            "Content-Type": "application/json",
+        }
+        
+        # Determine aspect ratio based on dimensions
+        if width == height:
+            aspect_ratio = "1:1"
+        elif width > height:
+            aspect_ratio = "16:9"
+        else:
+            aspect_ratio = "9:16"
+        
+        # Gemini API payload
+        payload = {
+            "contents": [
+                {
+                    "parts": [
+                        {
+                            "text": prompt
+                        }
+                    ]
+                }
+            ],
+            "generationConfig": {
+                "responseModalities": ["Image"],
+                "imageConfig": {
+                    "aspectRatio": aspect_ratio
+                }
+            }
+        }
+        
+        print(f"🌐 Calling Google Gemini Image API (aspect ratio: {aspect_ratio})...")
+        response = requests.post(
+            url,
+            headers=headers,
+            json=payload,
+            timeout=180
+        )
+        
+        if response.status_code != 200:
+            raise Exception(f"HTTP {response.status_code}: {response.text[:500]}")
+        
+        data = response.json()
+        
+        # Extract image from response
+        # Response format: candidates[0].content.parts[0].inlineData.data
+        if "candidates" in data and len(data["candidates"]) > 0:
+            candidate = data["candidates"][0]
+            if "content" in candidate and "parts" in candidate["content"]:
+                for part in candidate["content"]["parts"]:
+                    if "inlineData" in part and "data" in part["inlineData"]:
+                        # The data is base64 encoded
+                        return base64.b64decode(part["inlineData"]["data"])
+        
+        raise Exception(f"No image data in response. Response: {str(data)[:200]}")
+        
+    except Exception as e:
+        print(f"❌ Google Gemini Image failed: {e}")
+        raise
+
+
+def _generate_with_dalle3(prompt: str, width: int, height: int) -> bytes:
+    """Generate image using OpenAI DALL-E 3."""
+    if not OPENAI_API_KEY:
+        raise Exception("OPENAI_API_KEY not set")
+    
+    try:
+        headers = {
+            "Authorization": f"Bearer {OPENAI_API_KEY}",
+            "Content-Type": "application/json"
+        }
+        
+        # DALL-E 3 only supports specific sizes: 1024x1024, 1024x1792, 1792x1024
+        # Map requested dimensions to supported sizes
+        if width == height:
+            size = "1024x1024"
+        elif width > height:
+            size = "1792x1024"
+        else:
+            size = "1024x1792"
+        
+        payload = {
+            "model": "dall-e-3",
+            "prompt": prompt,
+            "n": 1,
+            "size": size,
+            "quality": "standard",
+            "response_format": "b64_json"
+        }
+        
+        print(f"🌐 Calling OpenAI DALL-E 3 (size: {size})...")
+        response = requests.post(OPENAI_API_URL, headers=headers, json=payload, timeout=180)
+        
+        if response.status_code != 200:
+            raise Exception(f"HTTP {response.status_code}: {response.text[:500]}")
+        
+        data = response.json()
+        
+        # Extract base64 image from response
+        if "data" in data and len(data["data"]) > 0:
+            b64_data = data["data"][0].get("b64_json")
+            if b64_data:
+                return base64.b64decode(b64_data)
+        
+        raise Exception(f"No image data in response. Response: {str(data)[:200]}")
+        
+    except Exception as e:
+        print(f"❌ DALL-E 3 failed: {e}")
         raise
 
 
@@ -245,49 +502,165 @@ def _create_fallback_image(prompt: str, width: int, height: int) -> bytes:
     return img_byte_arr.getvalue()
 
 
-def _generate_ai_asset(prompt: str, width: int, height: int, dest_path: Path) -> None:
-    """Try Stability → AIMLAPI → local SD → Google → placeholder."""
+def _generate_ai_asset(prompt: str, width: int, height: int, dest_path: Path, model: str = "auto") -> None:
+    """Generate AI asset with specified model or auto-select best available."""
+    errors = []
+    
     try:
-        print(f"🚀 Starting AI generation for: {prompt}")
-        # 1) Stability
-        if STABILITY_API_KEY:
+        print(f"\n🚀 Starting AI generation for: '{prompt}' ({width}x{height})")
+        print(f"📍 Destination: {dest_path}")
+        print(f"🎯 Model preference: {model}")
+        
+        # If specific model requested, try that first
+        if model == "sd3" and STABILITY_API_KEY:
             try:
+                print(f"🔄 Using Stable Diffusion V3...")
                 img = _generate_with_stability(prompt, width, height)
                 dest_path.write_bytes(img)
-                print(f"✅ Generated asset with Stability AI: {dest_path}")
+                print(f"✅ SUCCESS! Generated with Stable Diffusion V3")
                 return
             except Exception as e:
-                print(f"⚠️ Stability AI failed: {e}")
-        # 2) AIMLAPI
-        if AIML_API_KEY:
+                error_msg = f"Stable Diffusion V3 failed: {str(e)[:200]}"
+                print(f"⚠️  {error_msg}")
+                errors.append(error_msg)
+                
+        elif model == "dalle3" and OPENAI_API_KEY:
             try:
+                print(f"🔄 Using DALL-E 3...")
+                img = _generate_with_dalle3(prompt, width, height)
+                dest_path.write_bytes(img)
+                print(f"✅ SUCCESS! Generated with DALL-E 3")
+                return
+            except Exception as e:
+                error_msg = f"DALL-E 3 failed: {str(e)[:200]}"
+                print(f"⚠️  {error_msg}")
+                errors.append(error_msg)
+                
+        elif model == "gemini" and GOOGLE_AI_AVAILABLE:
+            try:
+                print(f"🔄 Using Google Gemini 2.5 Flash...")
+                img = _generate_with_google_ai_sdk(prompt, width, height)
+                dest_path.write_bytes(img)
+                print(f"✅ SUCCESS! Generated with Google Gemini")
+                return
+            except Exception as e:
+                error_msg = f"Google Gemini failed: {str(e)[:200]}"
+                print(f"⚠️  {error_msg}")
+                errors.append(error_msg)
+                
+        elif model == "openrouter" and OPENROUTER_API_KEY:
+            try:
+                print(f"🔄 Using OpenRouter (Gemini)...")
+                img = _generate_with_openrouter(prompt, width, height)
+                dest_path.write_bytes(img)
+                print(f"✅ SUCCESS! Generated with OpenRouter")
+                return
+            except Exception as e:
+                error_msg = f"OpenRouter failed: {str(e)[:200]}"
+                print(f"⚠️  {error_msg}")
+                errors.append(error_msg)
+                
+        elif model == "aimlapi" and AIML_API_KEY:
+            try:
+                print(f"🔄 Using AIMLAPI (Flux)...")
                 img = _generate_with_aimlapi(prompt, width, height)
                 dest_path.write_bytes(img)
-                print(f"✅ Generated asset with AIMLAPI: {dest_path}")
+                print(f"✅ SUCCESS! Generated with AIMLAPI")
                 return
             except Exception as e:
-                print(f"⚠️ AIMLAPI failed: {e}")
-        # 3) Local SD
-        try:
-            img = _generate_with_stable_diffusion(prompt, width, height)
-            dest_path.write_bytes(img)
-            print(f"✅ Generated asset with local SD: {dest_path}")
-            return
-        except Exception as e:
-            print(f"⚠️ Local SD failed: {e}")
-        # 4) Google SDK
-        try:
-            img = _generate_with_google_ai_sdk(prompt, width, height)
-            dest_path.write_bytes(img)
-            print(f"✅ Generated asset with Google SDK: {dest_path}")
-            return
-        except Exception as e:
-            print(f"⚠️ Google SDK failed: {e}")
-        # Fallback
+                error_msg = f"AIMLAPI failed: {str(e)[:200]}"
+                print(f"⚠️  {error_msg}")
+                errors.append(error_msg)
+                
+        elif model == "local-sd" and STABLE_DIFFUSION_AVAILABLE:
+            try:
+                print(f"🔄 Using Local Stable Diffusion...")
+                img = _generate_with_stable_diffusion(prompt, width, height)
+                dest_path.write_bytes(img)
+                print(f"✅ SUCCESS! Generated with Local SD")
+                return
+            except Exception as e:
+                error_msg = f"Local SD failed: {str(e)[:200]}"
+                print(f"⚠️  {error_msg}")
+                errors.append(error_msg)
+        
+        # Auto mode or fallback: try all available methods
+        # 1) Stability AI SD3 (Recommended - Fast & High Quality)
+        if STABILITY_API_KEY and model != "dalle3":
+            try:
+                print(f"🔄 Attempting Stability AI SD3...")
+                img = _generate_with_stability(prompt, width, height)
+                dest_path.write_bytes(img)
+                print(f"✅ SUCCESS! Generated with Stability AI SD3")
+                return
+            except Exception as e:
+                error_msg = f"Stability AI failed: {str(e)[:200]}"
+                print(f"⚠️  {error_msg}")
+                errors.append(error_msg)
+        
+        # 2) DALL-E 3 (High quality, creative)
+        if OPENAI_API_KEY and model != "sd3":
+            try:
+                print(f"🔄 Attempting DALL-E 3...")
+                img = _generate_with_dalle3(prompt, width, height)
+                dest_path.write_bytes(img)
+                print(f"✅ SUCCESS! Generated with DALL-E 3")
+                return
+            except Exception as e:
+                error_msg = f"DALL-E 3 failed: {str(e)[:200]}"
+                print(f"⚠️  {error_msg}")
+                errors.append(error_msg)
+            
+        # 3) OpenRouter with Gemini (Recommended alternative)
+        if OPENROUTER_API_KEY:
+            try:
+                print(f"🔄 Attempting OpenRouter (Gemini 2.5 Flash Image)...")
+                img = _generate_with_openrouter(prompt, width, height)
+                dest_path.write_bytes(img)
+                print(f"✅ SUCCESS! Generated with OpenRouter")
+                return
+            except Exception as e:
+                error_msg = f"OpenRouter failed: {str(e)[:200]}"
+                print(f"⚠️  {error_msg}")
+                errors.append(error_msg)
+            
+        # 4) Google Gemini Image Direct (Fast & High Quality)
+        if GOOGLE_AI_AVAILABLE:
+            try:
+                print(f"🔄 Attempting Google Gemini Image...")
+                img = _generate_with_google_ai_sdk(prompt, width, height)
+                dest_path.write_bytes(img)
+                print(f"✅ SUCCESS! Generated with Google Gemini Image")
+                return
+            except Exception as e:
+                error_msg = f"Google Gemini Image failed: {str(e)[:200]}"
+                print(f"⚠️  {error_msg}")
+                errors.append(error_msg)
+            
+        # 5) Local Stable Diffusion (Slow, requires GPU)
+        if STABLE_DIFFUSION_AVAILABLE:
+            try:
+                print(f"🔄 Attempting Local Stable Diffusion (this may take 30-60 seconds)...")
+                img = _generate_with_stable_diffusion(prompt, width, height)
+                dest_path.write_bytes(img)
+                print(f"✅ SUCCESS! Generated with Local SD")
+                return
+            except Exception as e:
+                error_msg = f"Local SD failed: {str(e)[:200]}"
+                print(f"⚠️  {error_msg}")
+                errors.append(error_msg)
+            
+        # All methods failed - create fallback
+        print(f"\n❌ All AI generation methods failed!")
+        print(f"📋 Errors encountered:")
+        for i, err in enumerate(errors, 1):
+            print(f"   {i}. {err}")
+        print(f"\n📝 Creating fallback placeholder image...")
         dest_path.write_bytes(_create_fallback_image(prompt, width, height))
-        print(f"📝 Created fallback image: {dest_path}")
+        print(f"✅ Fallback image created: {dest_path}")
+        
     except Exception as e:
-        print(f"❌ All generation methods failed: {e}")
+        print(f"❌ Critical error in generation: {e}")
         dest_path.write_bytes(_create_fallback_image(prompt, width, height))
 
 
@@ -324,14 +697,119 @@ app.add_middleware(
 )
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+# Mount data folder to serve 2000 assets
+app.mount("/data", StaticFiles(directory=ROOT_DIR / "data"), name="data")
 
+
+def _format_file_size(size_bytes: int) -> str:
+    """Format file size in human-readable format"""
+    for unit in ['B', 'KB', 'MB', 'GB']:
+        if size_bytes < 1024.0:
+            return f"{size_bytes:.1f} {unit}"
+        size_bytes /= 1024.0
+    return f"{size_bytes:.1f} TB"
+
+
+# Available Assets - 2000 random images from Pokemon and Archive2
+_cached_available_assets = None
+_cache_timestamp = None
+
+def _load_available_assets():
+    """Load 2000 random images from poke-images and archive2"""
+    global _cached_available_assets, _cache_timestamp
+    
+    # Cache for 10 minutes
+    if _cached_available_assets is not None and _cache_timestamp is not None:
+        if (time.time() - _cache_timestamp) < 600:
+            return _cached_available_assets
+    
+    print("📦 Loading available assets from poke-images and archive2...")
+    all_assets = []
+    
+    # Load Pokemon images
+    poke_dir = DATA_DIR / "poke-images"
+    if poke_dir.exists():
+        for img_file in poke_dir.rglob("*"):
+            if img_file.is_file() and img_file.suffix.lower() in ALLOWED_IMAGE_EXTENSIONS:
+                all_assets.append({
+                    "file": f"/data/poke-images/{img_file.relative_to(poke_dir).as_posix()}",
+                    "filename": img_file.name,
+                    "display_name": img_file.stem.replace("_", " ").replace("-", " ").title(),
+                    "category": "Pokemon",
+                    "size": _format_file_size(img_file.stat().st_size)
+                })
+    
+    # Load Archive2 images
+    archive2_dir = DATA_DIR / "archive2"
+    if archive2_dir.exists():
+        for img_file in archive2_dir.rglob("*"):
+            if img_file.is_file() and img_file.suffix.lower() in ALLOWED_IMAGE_EXTENSIONS:
+                all_assets.append({
+                    "file": f"/data/archive2/{img_file.relative_to(archive2_dir).as_posix()}",
+                    "filename": img_file.name,
+                    "display_name": img_file.stem.replace("_", " ").replace("-", " ").title(),
+                    "category": "Archive",
+                    "size": _format_file_size(img_file.stat().st_size)
+                })
+    
+    # Shuffle and select 2000 random images
+    random.shuffle(all_assets)
+    selected_assets = all_assets[:2000]
+    
+    _cached_available_assets = selected_assets
+    _cache_timestamp = time.time()
+    print(f"✅ Loaded {len(selected_assets)} random assets")
+    return selected_assets
+
+
+@app.get("/api/available-assets")
+def get_available_assets(page: int = 1, limit: int = 20, search: str = ""):
+    """Get available assets with pagination and search"""
+    try:
+        assets = _load_available_assets()
+        
+        # Filter by search query
+        if search:
+            search_lower = search.lower()
+            filtered_assets = [
+                a for a in assets 
+                if search_lower in a["display_name"].lower() or search_lower in a["filename"].lower()
+            ]
+        else:
+            filtered_assets = assets
+        
+        # Calculate pagination
+        total = len(filtered_assets)
+        total_pages = (total + limit - 1) // limit  # Ceiling division
+        start = (page - 1) * limit
+        end = start + limit
+        items = filtered_assets[start:end]
+        
+        return {
+            "total": total,
+            "page": page,
+            "limit": limit,
+            "total_pages": total_pages,
+            "items": items
+        }
+    except Exception as e:
+        print(f"❌ Error loading assets: {e}")
+        import traceback
+        traceback.print_exc()
+        return {
+            "total": 0,
+            "page": page,
+            "limit": limit,
+            "total_pages": 0,
+            "items": []
+        }
 
 @app.post("/api/imagegen")
 def imagegen(req: ImageGenRequest) -> Dict[str, Any]:
     try:
         filename = _safe_filename()
         dest = GENERATED_DIR / filename
-        _generate_ai_asset(req.prompt, req.width, req.height, dest)
+        _generate_ai_asset(req.prompt, req.width, req.height, dest, req.model or "auto")
         return {"imageUrl": f"/static/generated/{filename}"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Image generation failed: {str(e)}")
@@ -506,6 +984,49 @@ def github_url() -> Dict[str, str]:
 @app.get("/api/health")
 def health() -> Dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/api/generation-status")
+def generation_status() -> Dict[str, Any]:
+    """Check which AI generation methods are available"""
+    return {
+        "status": "ok",
+        "methods": {
+            "stability_ai_sd3": {
+                "available": bool(STABILITY_API_KEY),
+                "configured": bool(STABILITY_API_KEY),
+                "engine": STABILITY_ENGINE if STABILITY_API_KEY else None,
+                "name": "Stable Diffusion V3"
+            },
+            "dalle3": {
+                "available": bool(OPENAI_API_KEY),
+                "configured": bool(OPENAI_API_KEY),
+                "model": "dall-e-3" if OPENAI_API_KEY else None,
+                "name": "DALL-E 3"
+            },
+            "openrouter_gemini": {
+                "available": bool(OPENROUTER_API_KEY),
+                "configured": bool(OPENROUTER_API_KEY),
+                "model": OPENROUTER_GEMINI_MODEL if OPENROUTER_API_KEY else None
+            },
+            "aimlapi": {
+                "available": bool(AIML_API_KEY),
+                "configured": bool(AIML_API_KEY),
+                "model": AIML_DEFAULT_MODEL if AIML_API_KEY else None
+            },
+            "google_gemini_direct": {
+                "available": GOOGLE_AI_AVAILABLE,
+                "configured": GOOGLE_AI_AVAILABLE,
+                "model": "gemini-2.5-flash-image" if GOOGLE_AI_AVAILABLE else None
+            },
+            "local_stable_diffusion": {
+                "available": STABLE_DIFFUSION_AVAILABLE,
+                "initialized": sd_pipeline is not None,
+                "cuda_available": torch.cuda.is_available() if STABLE_DIFFUSION_AVAILABLE else False
+            }
+        },
+        "recommendation": "Stable Diffusion V3" if STABILITY_API_KEY else ("DALL-E 3" if OPENAI_API_KEY else ("OpenRouter (Gemini)" if OPENROUTER_API_KEY else ("Google Gemini Direct" if GOOGLE_AI_AVAILABLE else "Local SD (slow)")))
+    }
 
 
 # Removed: import endpoints (HF/CSV) per user request

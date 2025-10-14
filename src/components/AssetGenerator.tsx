@@ -27,6 +27,16 @@ export interface GeneratedAsset {
   createdAt: Date;
 }
 
+const aiModels = [
+  { value: "sd3", label: "Stable Diffusion V3 (Fast & High Quality)" },
+  { value: "dalle3", label: "DALL-E 3 (Creative & Detailed)" },
+  { value: "gemini", label: "Google Gemini 2.5 Flash (Fast & Versatile)" },
+  { value: "openrouter", label: "OpenRouter Gemini (Alternative)" },
+  { value: "aimlapi", label: "AIMLAPI (Flux Models)" },
+  { value: "local-sd", label: "Local Stable Diffusion (GPU Required)" },
+  { value: "auto", label: "Auto (Best Available)" }
+];
+
 const artStyles = [
   { value: "pixel", label: "Pixel Art" },
   { value: "realistic", label: "Realistic" },
@@ -49,6 +59,7 @@ const dimensions = [
 
 const AssetGenerator = ({ selectedCategory, onAssetGenerated }: AssetGeneratorProps) => {
   const [prompt, setPrompt] = useState("");
+  const [aiModel, setAiModel] = useState("sd3");
   const [style, setStyle] = useState("pixel");
   const [dimension, setDimension] = useState("512x512");
   const [isGenerating, setIsGenerating] = useState(false);
@@ -97,7 +108,7 @@ const AssetGenerator = ({ selectedCategory, onAssetGenerated }: AssetGeneratorPr
           prompt: fullPrompt,
           width,
           height,
-          model: width >= 1024 || height >= 1024 ? 'flux.dev' : 'flux.schnell'
+          model: aiModel
         }),
         // Increase timeout to 5 minutes for AI generation
         signal: AbortSignal.timeout(300000)
@@ -228,6 +239,24 @@ const AssetGenerator = ({ selectedCategory, onAssetGenerated }: AssetGeneratorPr
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        <div>
+          <label className="text-sm font-medium text-foreground mb-2 block">
+            AI Model
+          </label>
+          <Select value={aiModel} onValueChange={setAiModel}>
+            <SelectTrigger className="bg-secondary border-border/50">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {aiModels.map((model) => (
+                <SelectItem key={model.value} value={model.value}>
+                  {model.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
         <div>
           <label className="text-sm font-medium text-foreground mb-2 block">
             Describe your asset
