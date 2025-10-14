@@ -209,7 +209,7 @@ const Marketplace = () => {
             </p>
           </div>
           {isLoggedIn && (
-            <Button onClick={() => navigate("/marketplace/sell")} size="lg">
+            <Button onClick={() => navigate("/sell")} size="lg">
               <Plus className="w-4 h-4 mr-2" />
               Sell Your Assets
             </Button>
@@ -304,7 +304,7 @@ const Marketplace = () => {
                 Try adjusting your search or filters
               </p>
               {isLoggedIn && (
-                <Button onClick={() => navigate("/marketplace/sell")}>
+                <Button onClick={() => navigate("/sell")}>
                   <Plus className="w-4 h-4 mr-2" />
                   List Your First Asset
                 </Button>

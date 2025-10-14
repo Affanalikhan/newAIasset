@@ -8,6 +8,12 @@ build/
 __pycache__/
 *.pyc
 
+# Environment variables (CRITICAL - Never commit API keys!)
+.env
+backend/.env
+*.env.local
+*.env.production
+
 # Editor/OS
 .vscode/
 .DS_Store
